@@ -325,11 +325,45 @@ provider thresholds produces a score of 7; an incomplete local investigation
 with unavailable intelligence remains incomplete with moderate confidence.
 These are offline synthetic examples, not live observations.
 
+## Implemented Evidence Correlation MCP Server
+
+`servers/correlation_server.py` is the third custom MCP server. It uses the
+official MCP SDK's FastMCP implementation over local STDIO and delegates all
+correlation, severity, and reporting decisions to the existing deterministic
+core. It exposes exactly three tools:
+
+- `correlate_auth_evidence(investigation: CorrelationInput)` recomputes
+  canonical per-IP evidence correlation.
+- `calculate_severity(investigation: CorrelationInput, source_ip: str)`
+  recomputes the selected IP's severity, local confidence, and intelligence
+  coverage from the underlying evidence.
+- `build_report(investigation: CorrelationInput)` recomputes correlation and
+  returns the structured investigation report.
+
+Launch it from `final` with `uv run python -m servers.correlation_server`.
+The server performs no network, shell, filesystem, credential, LLM, or
+persistent-state operations. Structured Pydantic validation is not
+authenticated provenance: a future application client must acquire evidence,
+validate it, retain it in application-controlled state, and pass the original
+validated inputs to each operation. The LLM cannot author scores, weights,
+confidence, findings, provider results, or conclusions, and no provenance
+token is claimed by this local server.
+
+After SDK decoding, each tool enforces a 128 KiB serialized investigation
+input limit. Each successful application result is capped at 4,096 UTF-8
+bytes. If detailed presentation must be reduced, the response preserves
+critical score, coverage, confidence, completeness, and conflict metadata and
+sets `response_truncated`, `authoritative_evidence_complete`, and explicit
+omission counts. The reduced MCP presentation is not a replacement for the
+original application-owned evidence state and must not be fed into later
+deterministic tools as authoritative input. Errors are short and sanitized;
+untrusted evidence and provider content are never echoed.
+
 ## Planned capabilities
 
-Remaining planned functionality includes a correlation MCP server, custom
-investigation skills, the production MCP client, Groq orchestration, and
-interactive CLI integration. External intelligence will remain optional and
+Remaining planned functionality includes custom investigation skills, the
+production MCP client, Groq orchestration, and interactive CLI integration.
+External intelligence will remain optional and
 will never be treated as proof of malicious activity or account compromise.
 
 ## Security boundaries
@@ -356,9 +390,10 @@ whether an address is eligible for external lookup.
 
 ## Development status
 
-Current milestone: deterministic evidence correlation and severity assessment.
+Current milestone: evidence correlation MCP exposure over deterministic core
+assessment.
 The project foundation, parser, detection engine, Log Analysis MCP server,
 offline AbuseIPDB/OTX adapters, Threat Intelligence MCP server, and this core
-assessment engine are implemented and tested. Correlation MCP exposure,
-investigation skills, production client, and LLM orchestration remain planned.
-No authenticated live provider compatibility has been demonstrated.
+assessment engine are implemented and tested. Investigation skills, production
+client, and LLM orchestration remain planned. No authenticated live provider
+compatibility has been demonstrated.
