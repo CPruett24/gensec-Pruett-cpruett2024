@@ -206,6 +206,40 @@ returns valid data while OTX is rate-limited, the service returns
 and performs no external requests. These examples are test fixtures, not live
 provider observations.
 
+## Implemented Threat Intelligence MCP Server
+
+`servers/intelligence_server.py` is the second custom MCP server. It uses the
+official MCP SDK's FastMCP implementation over local STDIO and delegates all
+validation, provider requests, normalization, and coverage decisions to the
+existing intelligence service. It registers exactly one tool:
+
+- `enrich_public_ip(ip_address)` accepts one required string containing a
+  public IPv4 or IPv6 address. It returns the canonical IP, `complete`,
+  `partial`, or `unavailable` coverage, ordered provider results, normalized
+  metrics, statuses, timestamps, and sanitized limitations.
+
+Launch it from `final` with `uv run python -m servers.intelligence_server`.
+Importing the module does not load credentials or make network requests. The
+server has no HTTP listener, shell capability, arbitrary URL or provider
+selection input, batch mode, persistent storage, severity logic, or LLM calls.
+
+At invocation time only, the server optionally loads the project-local
+`final/.env` using `python-dotenv` with `override=False`; explicitly supplied
+process environment variables therefore take precedence. It never searches
+parent directories or unrelated locations. Set
+`SENTINELAI_DISABLE_DOTENV=1` for isolated credential-free subprocess tests.
+Blank or missing provider keys produce explicit unavailable statuses, and one
+missing key does not prevent the other configured provider from running.
+
+The MCP application payload is capped at 4,096 UTF-8 bytes. If future model
+growth or unusually detailed limitations require reduction, normalized
+identity, coverage, provider status, and numeric metrics are retained and the
+response reports `response_truncated` and `omitted_detail_count`. This is an
+application payload limit, not a guarantee about MCP wire size or model token
+count. Actual STDIO initialization, discovery, invocation, rejected calls,
+continued operation, and shutdown are tested without credentials; that test
+does not establish authenticated live-provider compatibility.
+
 ## Planned capabilities
 
 Remaining planned functionality includes per-IP severity scoring, additional
@@ -238,9 +272,9 @@ whether an address is eligible for external lookup.
 
 ## Development status
 
-Current milestone: deterministic external threat-intelligence adapters. The
-project foundation, parser, detection engine, Log Analysis MCP server, and
-offline AbuseIPDB/OTX adapters are implemented and tested. MCP exposure of
-intelligence, severity scoring, the remaining MCP servers, skills, production
-client, and LLM orchestration remain planned. No authenticated live provider
-compatibility has been demonstrated.
+Current milestone: the custom Threat Intelligence MCP server. The project
+foundation, parser, detection engine, Log Analysis MCP server,
+offline AbuseIPDB/OTX adapters, and this credential-isolated STDIO server are
+implemented and tested. Correlation, severity scoring, investigation skills,
+the production MCP client, and LLM orchestration remain planned. No
+authenticated live provider compatibility has been demonstrated.
