@@ -40,6 +40,45 @@ uv run pytest -q
 Resource limits are enforced at 2 MiB per input, 4,096 UTF-8 bytes per line,
 10,000 input lines, 5,000 parsed events, and 100 returned diagnostics.
 
+## Implemented detection
+
+`core/detection.py` analyzes validated parser events independently by canonical
+source IP. `DetectionConfig` defaults to three failures in a 15-minute
+sliding window and accepts thresholds from 2 through 100 and windows from 1
+through 120 minutes. It reports repeated failures, a success after a burst of
+strictly preceding failures, and multiple usernames targeted by qualifying
+failures. A successful username is compared with failed usernames, but a
+different username is not treated as proof of account compromise.
+
+Failure-window boundaries are inclusive: an event exactly at the configured
+window duration is included. Success correlation uses an inclusive start and
+a strict end, so equal-timestamp failures cannot establish temporal
+precedence. Events are sorted by UTC timestamp, source line number, and event
+ID for reproducibility. Source-line ordering for equal timestamps is not
+presented as temporal precedence.
+
+Duplicate event IDs are de-duplicated before counting. Overlapping qualifying
+windows are represented by one bounded representative window per burst;
+non-overlapping bursts remain separate. Findings are capped at 100,
+supporting event IDs at 100 per finding, and usernames at 50 per finding.
+Truncation and duplicate removal are reported as limitations. Incomplete
+parser results propagate to detection results, and an incomplete no-finding
+result is never presented as evidence of a secure system.
+
+Identical duplicate events sharing an ID retain one normalized event. If events
+sharing an ID differ in source line, timestamp, address, username, outcome,
+method, or port, the entire identifier group is treated as ambiguous and every
+member is excluded from detection. Detection results expose whether conflicts
+were found, the number of conflicting identifiers, and the number of excluded
+events; conflict exclusion makes the result incomplete. Ambiguous event IDs
+cannot appear in finding evidence or influence incident conclusions.
+
+The existing synthetic fixtures produce no findings for `clean.log`,
+`below_threshold.log`, `malformed.log`, and `prompt_injection.log`; two
+findings for `brute_force.log` (repeated failures and multiple targeted
+accounts); and two findings for `success_after_failures.log` (repeated
+failures and success after a failure burst).
+
 ## Planned capabilities
 
 Planned functionality includes authentication-log analysis, repeated-failure
@@ -73,7 +112,8 @@ whether an address is eligible for external lookup.
 
 ## Development status
 
-Current milestone: deterministic authentication-log parsing. The project
-foundation and parser are implemented and tested. Time-window detection,
-severity scoring, MCP servers, skills, threat-intelligence providers, and LLM
-orchestration remain planned and are not implemented yet.
+Current milestone: deterministic authentication-log parsing and temporal
+detection. The project foundation, parser, and detection engine are
+implemented and tested. Severity scoring, MCP servers, skills,
+threat-intelligence providers, and LLM orchestration remain planned and are
+not implemented yet.

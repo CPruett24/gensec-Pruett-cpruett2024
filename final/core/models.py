@@ -85,3 +85,65 @@ class ParsingResult(BaseModel):
         if len(value) > 100:
             raise ValueError("At most 100 diagnostics may be returned.")
         return value
+
+
+class FindingType(StrEnum):
+    """Deterministic temporal finding categories."""
+
+    REPEATED_FAILURES = "repeated_failures"
+    SUCCESS_AFTER_FAILURE_BURST = "success_after_failure_burst"
+    MULTIPLE_TARGETED_ACCOUNTS = "multiple_targeted_accounts"
+
+
+class DetectionConfig(BaseModel):
+    """Validated configuration for temporal authentication detection."""
+
+    failure_threshold: Annotated[int, Field(ge=2, le=100)] = 3
+    window_minutes: Annotated[int, Field(ge=1, le=120)] = 15
+
+
+class DetectionFinding(BaseModel):
+    """One bounded, provenance-preserving temporal detection finding."""
+
+    finding_type: FindingType
+    source_ip: IPvAnyAddress
+    window_start: datetime
+    window_end: datetime
+    failure_count: Annotated[int, Field(ge=0)]
+    usernames: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(
+        default_factory=list, max_length=50
+    )
+    successful_event_id: Annotated[str | None, Field(default=None, max_length=80)]
+    successful_username_matches_target: bool | None = None
+    supporting_event_ids: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(
+        default_factory=list, max_length=100
+    )
+    configuration: DetectionConfig
+    limitations: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(
+        default_factory=list, max_length=10
+    )
+
+    @field_validator("window_start", "window_end")
+    @classmethod
+    def normalize_window_timestamp(cls, value: datetime) -> datetime:
+        """Require timezone-aware finding windows and store them in UTC."""
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("Finding windows must include a timezone.")
+        return value.astimezone(timezone.utc)
+
+
+class DetectionResult(BaseModel):
+    """Bounded findings plus source-completeness and interpretation limits."""
+
+    findings: list[DetectionFinding] = Field(default_factory=list, max_length=100)
+    configuration: DetectionConfig
+    source_event_count: Annotated[int, Field(ge=0)]
+    unique_event_count: Annotated[int, Field(ge=0)]
+    conflicts_detected: bool = False
+    conflicting_event_identifier_count: Annotated[int, Field(ge=0)] = 0
+    conflicting_event_excluded_count: Annotated[int, Field(ge=0)] = 0
+    source_complete: bool = True
+    complete: bool = True
+    limitations: list[Annotated[str, Field(min_length=1, max_length=240)]] = Field(
+        default_factory=list, max_length=20
+    )
