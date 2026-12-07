@@ -79,14 +79,61 @@ findings for `brute_force.log` (repeated failures and multiple targeted
 accounts); and two findings for `success_after_failures.log` (repeated
 failures and success after a failure burst).
 
+## Implemented Log Analysis MCP Server
+
+`servers/log_server.py` is the first custom MCP server. It uses the official
+MCP SDK's FastMCP implementation over local STDIO and reuses the validated
+parser and detection engine. It does not yet provide agentic orchestration,
+external intelligence, or severity scoring.
+
+The server registers exactly these tools:
+
+- `list_fixture_logs()` returns the six approved logical fixture names and
+  descriptions.
+- `analyze_auth_log(log_name, threshold=3, window_minutes=15)` returns compact
+  parser accounting, validated detection configuration, findings, provenance,
+  completeness, and limitations.
+- `get_log_evidence(log_name, event_ids)` accepts one to ten event IDs and
+  returns only matching validated events, plus not-found or ambiguous IDs.
+
+Launch it from `final` with `uv run python -m servers.log_server`. STDOUT is
+reserved for MCP protocol messages; no network listener, API key, shell tool,
+or write capability is used. Run the complete offline suite with `uv run
+pytest -q`.
+
+The fixture name is checked against an explicit allowlist before a path-aware
+containment check. Absolute paths, traversal, encoded traversal, Windows and
+POSIX separators, drive-qualified names, UNC names, alternate data streams,
+unapproved extensions, missing files, directories, symlinks, and junctions
+are rejected.
+The file boundary reads no more than one byte beyond the parser's 2 MiB input
+limit. Concurrent changes to a local educational fixture between validation
+and reading are outside this process's race-protection guarantees.
+
+Tool responses are structured JSON and are capped at 4,096 UTF-8 bytes. The
+server reduces detail deterministically when necessary and reports omitted
+finding, evidence, and username counts while preserving aggregate counts and
+incomplete indicators. This byte cap is an application payload limit; it does
+not guarantee a particular token count or define the MCP SDK's protocol or
+future model-context limits. Evidence IDs are provenance references to the
+unchanged analyzed fixture, not raw log lines. Identical IDs are de-duplicated
+by the core engine, and conflicting IDs are excluded and reported as
+incomplete.
+
+Expected examples include six names from `list_fixture_logs`, two findings
+for `brute_force.log`, and an explicit error payload for an unapproved name.
+Instruction-like fixture text remains untrusted data: the server makes no LLM
+calls, evaluates no log content, executes no commands, and performs no network
+requests. Expected input errors return short sanitized error objects without
+paths, environment values, credentials, stack traces, or raw log content.
+
 ## Planned capabilities
 
-Planned functionality includes authentication-log analysis, repeated-failure
-detection, success-after-failure correlation, validated public-IP enrichment
-through AbuseIPDB and AlienVault OTX, per-IP severity scoring, and evidence-
-based reports with confidence and limitations. External intelligence will be
-optional and will never be treated as proof of malicious activity or account
-compromise.
+Remaining planned functionality includes validated public-IP enrichment
+through AbuseIPDB and AlienVault OTX, per-IP severity scoring, additional MCP
+servers, custom skills, and evidence-based reports with confidence and
+limitations. External intelligence will be optional and will never be treated
+as proof of malicious activity or account compromise.
 
 ## Security boundaries
 
@@ -112,8 +159,7 @@ whether an address is eligible for external lookup.
 
 ## Development status
 
-Current milestone: deterministic authentication-log parsing and temporal
-detection. The project foundation, parser, and detection engine are
-implemented and tested. Severity scoring, MCP servers, skills,
-threat-intelligence providers, and LLM orchestration remain planned and are
-not implemented yet.
+Current milestone: the deterministic Log Analysis MCP server. The project
+foundation, parser, detection engine, and this offline server are implemented
+and tested. Threat-intelligence providers, severity scoring, the remaining MCP
+servers, skills, and LLM orchestration remain planned and are not implemented.
