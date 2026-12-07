@@ -240,13 +240,97 @@ count. Actual STDIO initialization, discovery, invocation, rejected calls,
 continued operation, and shutdown are tested without credentials; that test
 does not establish authenticated live-provider compatibility.
 
+## Implemented Evidence Correlation and Assessment
+
+`core/correlation.py`, `core/severity.py`, and `core/reporting.py` form a
+deterministic core engine independent of MCP, external network access, and
+LLMs. A `CorrelationInput` represents one investigation source identifier,
+validated detection result, optional bounded parser statistics, an explicit
+intelligence-request flag, and normalized intelligence records. Pydantic
+validation establishes structure only; the future application must control
+evidence acquisition and prevent the LLM from supplying fabricated
+authoritative evidence.
+
+Local findings are grouped by canonical source IP. IPv4-mapped IPv6 values use
+the same canonical form as the intelligence boundary. Intelligence is matched
+only to that IP and never to another assessment or investigation. Equivalent
+findings and provider records are deduplicated deterministically. Contradictory
+finding groups, contradictory same-provider intelligence, and inconsistent
+coverage records are explicitly excluded and flagged; valid unrelated IP
+evidence remains usable. Existing parser/detection completeness, conflict
+counts, excluded-event counts, timestamps, finding types, usernames, and
+supporting event identifiers are preserved. The engine never reads files,
+calls MCP, performs network requests, or reconstructs missing events.
+
+### Educational severity policy
+
+Policy version: `sentinelai-educational-v1`. The score is an educational
+heuristic, not an industry-standard or statistically calibrated probability
+of compromise. Each factor can contribute at most once per source IP:
+
+- qualifying repeated failures: `+2`
+- successful authentication after a qualifying failure burst: `+2`
+- multiple targeted usernames: `+1`
+- AbuseIPDB success with `abuseConfidenceScore >= 50` and `totalReports >= 1`:
+  `+1`
+- OTX success with `pulse_count >= 1`: `+1`
+
+The maximum is 7. Exact labels are `0-1 informational`, `2-3 low`, `4-5
+medium`, and `6-7 high`. Duplicate findings, overlapping evidence, duplicate
+provider records, unavailable intelligence, zero reports, zero pulses, and
+incomplete evidence cannot create additional points. A success-after-failure
+or multiple-account factor requires shared evidence with a qualifying repeated
+failure burst. Successful authentication does not establish attacker identity
+or account compromise.
+
+### Confidence, coverage, and reports
+
+Local-evidence confidence is separate from severity and external coverage:
+
+- `high`: qualifying findings are internally consistent and local parser and
+  detection evidence is complete without conflicts or truncation.
+- `moderate`: qualifying findings remain supported, but incomplete parsing,
+  detection, excluded conflicts, or truncation limits confidence.
+- `low`: material local inconsistencies or insufficient evidence prevent
+  reliable support.
+- `not_assessed`: no qualifying local finding is available.
+
+Intelligence coverage remains `complete`, `partial`, `unavailable`, or
+`null` when intelligence was not requested or is not applicable to a nonpublic
+IP. Successful zero-valued metrics remain distinct from unknown or failed
+metrics. Missing intelligence is not negative intelligence, and reputation
+data does not independently establish maliciousness.
+
+Reports contain the investigation identifier, detection configuration, parser
+statistics, completeness and conflict metadata, per-IP observed findings,
+severity and policy version, awarded factors, confidence rationale, provider
+summaries, evidence IDs, limitations, observed facts, inferred concerns, and
+fixed advisory recommendations. Recommendations may ask an analyst to review
+authentication activity, access history, MFA, account protection, or obtain
+additional evidence. No blocking, account changes, credential rotation,
+firewall changes, executable remediation commands, or claims of executed
+remediation are produced.
+
+Correlation bounds assessments and findings at 100 per investigation and
+combined supporting evidence IDs at 500 per source IP. Correlation reports
+explicit truncation and calculates severity from validated findings before
+presentation limits. These internal limits are separate from the 4,096-byte
+presentation limit enforced by the individual MCP servers.
+
+Synthetic examples: a clean fixture produces no assessment and
+`not_assessed`; `brute_force.log` produces a documentation-IP local score of
+3 with repeated-failure and multiple-account factors; a qualifying success
+fixture produces a score of 5; synthetic public-IP intelligence meeting both
+provider thresholds produces a score of 7; an incomplete local investigation
+with unavailable intelligence remains incomplete with moderate confidence.
+These are offline synthetic examples, not live observations.
+
 ## Planned capabilities
 
-Remaining planned functionality includes per-IP severity scoring, additional
-MCP servers, custom skills, evidence-based reports with confidence and
-limitations, the production MCP client, and Groq orchestration. External
-intelligence will remain optional and will never be treated as proof of
-malicious activity or account compromise.
+Remaining planned functionality includes a correlation MCP server, custom
+investigation skills, the production MCP client, Groq orchestration, and
+interactive CLI integration. External intelligence will remain optional and
+will never be treated as proof of malicious activity or account compromise.
 
 ## Security boundaries
 
@@ -272,9 +356,9 @@ whether an address is eligible for external lookup.
 
 ## Development status
 
-Current milestone: the custom Threat Intelligence MCP server. The project
-foundation, parser, detection engine, Log Analysis MCP server,
-offline AbuseIPDB/OTX adapters, and this credential-isolated STDIO server are
-implemented and tested. Correlation, severity scoring, investigation skills,
-the production MCP client, and LLM orchestration remain planned. No
-authenticated live provider compatibility has been demonstrated.
+Current milestone: deterministic evidence correlation and severity assessment.
+The project foundation, parser, detection engine, Log Analysis MCP server,
+offline AbuseIPDB/OTX adapters, Threat Intelligence MCP server, and this core
+assessment engine are implemented and tested. Correlation MCP exposure,
+investigation skills, production client, and LLM orchestration remain planned.
+No authenticated live provider compatibility has been demonstrated.
