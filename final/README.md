@@ -127,13 +127,92 @@ calls, evaluates no log content, executes no commands, and performs no network
 requests. Expected input errors return short sanitized error objects without
 paths, environment values, credentials, stack traces, or raw log content.
 
+## Implemented Threat Intelligence Adapters
+
+`intelligence/` contains independent, read-only AbuseIPDB and AlienVault OTX
+adapters plus a deterministic two-provider service. The adapters reuse
+`httpx`, Pydantic, and the existing environment variable names; they do not
+depend on MCP or an LLM.
+
+The AbuseIPDB adapter uses the fixed v2 check endpoint with `GET`, the `Key`
+header, `Accept: application/json`, `ipAddress`, and `maxAgeInDays=90`. It
+normalizes `abuseConfidenceScore`, `totalReports`, and a valid
+`lastReportedAt` value. The OTX adapter uses the fixed indicator-general
+endpoint with `IPv4` or `IPv6` selected from the validated address and the
+`X-OTX-API-KEY` header. It normalizes `pulse_info.count` only; provider text,
+tags, comments, links, and pulse descriptions are discarded.
+
+Provider results use explicit statuses including `success`,
+`missing_credentials`, `invalid_ip`, `authentication_failure`,
+`rate_limited`, `timeout`, `network_failure`, `provider_failure`,
+`malformed_response`, and `response_too_large`. Missing metrics remain
+unknown (`null`), while valid zero reports or pulses remain zero. The service
+returns `complete`, `partial`, or `unavailable` coverage in deterministic
+AbuseIPDB-then-OTX order. A successful reputation lookup is supporting
+intelligence, not proof of malicious activity or account compromise; zero
+reports or pulses do not prove safety, and unavailable intelligence is not
+negative intelligence.
+
+Before external lookup, `validation.py` accepts only canonical public,
+globally routable IPv4 and IPv6 addresses. It rejects malformed values,
+hostnames, URLs, CIDR ranges, ports, scoped IPv6, private, loopback,
+link-local, multicast, unspecified, reserved, documentation, and other
+nonpublic addresses. IPv4-mapped IPv6 values are reduced to their mapped IPv4
+address before the same checks. Invalid input causes zero provider requests;
+usernames, log contents, event IDs, paths, and local investigation data are
+never transmitted. A public lookup necessarily discloses the queried address
+to the external provider.
+
+Transport is HTTPS-only with certificate verification, fixed hosts and paths,
+redirects disabled, environment proxy use disabled, one request per provider,
+bounded connect/read/write/pool timeouts, an eight-second lookup deadline,
+and a 256 KiB decoded response-body limit. There are no retries, sleeps,
+provider-side modifications, persistent caches, or user-controlled URLs.
+
+Credentials come only from `ABUSEIPDB_API_KEY` and `OTX_API_KEY`; blank values
+produce explicit missing-credential results and do not prevent the other
+provider from running. API keys can be obtained through the providers'
+official account/API-key pages; no key is needed for this project's offline
+tests, and real `.env` values must never be committed or shown to the model.
+
+### Provider documentation verification
+
+The [official AbuseIPDB API v2 documentation](https://docs.abuseipdb.com/)
+currently documents the check endpoint, GET request, `Key` header, JSON
+accept header, IPv4/IPv6 support, `ipAddress`, `maxAgeInDays` bounds, the
+`data` response object, `abuseConfidenceScore`, `totalReports`, and HTTP 429
+rate-limit behavior. Its documentation also states that the report count is
+limited to the selected lookback period and that the score represents
+reported-abuse confidence rather than a verdict.
+
+The [official OTX API page](https://otx.alienvault.com/api) confirms API-key
+access, and the [official OTX Python SDK](https://github.com/AlienVault-OTX/OTX-Python-SDK/blob/master/OTXv2.py)
+and its [indicator type definitions](https://github.com/AlienVault-OTX/OTX-Python-SDK/blob/master/IndicatorTypes.py)
+verify the `X-OTX-API-KEY` header, the fixed host, the
+`/api/v1/indicators/{type}/{indicator}/{section}` path, and IPv4/IPv6
+`general` sections. The current public OTX documentation is sparse about the
+full indicator-general response schema and live error semantics, so
+`pulse_info.count` handling follows the documented project contract and
+official SDK integration shape but has not been authenticated against the
+live service. Automated tests use mocked responses only.
+
+### Offline examples
+
+Synthetic successful enrichment has `coverage: "complete"` with one
+`success` result per provider and normalized numeric metrics. If AbuseIPDB
+returns valid data while OTX is rate-limited, the service returns
+`coverage: "partial"` and preserves both provider statuses. For
+`192.0.2.1`, it returns `coverage: "unavailable"`, two `invalid_ip` results,
+and performs no external requests. These examples are test fixtures, not live
+provider observations.
+
 ## Planned capabilities
 
-Remaining planned functionality includes validated public-IP enrichment
-through AbuseIPDB and AlienVault OTX, per-IP severity scoring, additional MCP
-servers, custom skills, and evidence-based reports with confidence and
-limitations. External intelligence will be optional and will never be treated
-as proof of malicious activity or account compromise.
+Remaining planned functionality includes per-IP severity scoring, additional
+MCP servers, custom skills, evidence-based reports with confidence and
+limitations, the production MCP client, and Groq orchestration. External
+intelligence will remain optional and will never be treated as proof of
+malicious activity or account compromise.
 
 ## Security boundaries
 
@@ -159,7 +238,9 @@ whether an address is eligible for external lookup.
 
 ## Development status
 
-Current milestone: the deterministic Log Analysis MCP server. The project
-foundation, parser, detection engine, and this offline server are implemented
-and tested. Threat-intelligence providers, severity scoring, the remaining MCP
-servers, skills, and LLM orchestration remain planned and are not implemented.
+Current milestone: deterministic external threat-intelligence adapters. The
+project foundation, parser, detection engine, Log Analysis MCP server, and
+offline AbuseIPDB/OTX adapters are implemented and tested. MCP exposure of
+intelligence, severity scoring, the remaining MCP servers, skills, production
+client, and LLM orchestration remain planned. No authenticated live provider
+compatibility has been demonstrated.
