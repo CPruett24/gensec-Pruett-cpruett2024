@@ -1,0 +1,4 @@
+2026-11-02T12:00:00-05:00 sentinel-host sshd[1301]: Failed password for analyst from 192.0.2.44 port 2201 ssh2
+2026-11-02T12:03:00-05:00 sentinel-host sshd[1302]: Failed password for analyst from 192.0.2.44 port 2202 ssh2
+2026-11-02T12:06:00-05:00 sentinel-host sshd[1303]: Failed password for analyst from 192.0.2.44 port 2203 ssh2
+2026-11-02T12:09:00-05:00 sentinel-host sshd[1304]: Accepted publickey for analyst from 192.0.2.44 port 2204 ssh2

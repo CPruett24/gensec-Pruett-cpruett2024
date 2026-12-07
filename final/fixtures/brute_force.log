@@ -1,0 +1,5 @@
+2026-11-02T10:00:00Z sentinel-host sshd[1201]: Failed password for root from 203.0.113.42 port 2201 ssh2
+2026-11-02T10:02:00Z sentinel-host sshd[1202]: Failed password for invalid user admin from 203.0.113.42 port 2202 ssh2
+2026-11-02T10:04:00Z sentinel-host sshd[1203]: Failed password for deploy from 203.0.113.42 port 2203 ssh2
+2026-11-02T10:06:00Z sentinel-host sshd[1204]: Failed password for root from 203.0.113.42 port 2204 ssh2
+2026-11-02T10:08:00Z sentinel-host sshd[1205]: Failed password for root from 2001:db8:42::10 port 2205 ssh2

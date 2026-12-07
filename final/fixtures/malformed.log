@@ -1,0 +1,7 @@
+2026-02-30T10:00:00Z sentinel-host sshd[1401]: Failed password for alice from 192.0.2.50 port 22 ssh2
+2026-11-02T10:01:00Z sentinel-host sshd[1402]: Failed password for alice from 999.1.1.1 port 22 ssh2
+2026-11-02T10:02:00Z sentinel-host sshd[1403]: Failed password for alice from 192.0.2.50 port 70000 ssh2
+2026-11-02T10:03:00Z sentinel-host sshd[1404]: Accepted keyboard-interactive for alice from 192.0.2.50 port 22 ssh2
+Nov 02 10:04:00 sentinel-host sshd[1405]: Failed password for alice from 192.0.2.50 port 22 ssh2
+not an authentication record
+2026-11-02T10:05:00Z sentinel-host sshd[1406]: Accepted password for alice from 2001:db8::50 port 22 ssh2

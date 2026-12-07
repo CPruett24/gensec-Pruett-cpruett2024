@@ -1,0 +1,1 @@
+"""Deterministic SentinelAI domain primitives."""
