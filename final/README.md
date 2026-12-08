@@ -410,18 +410,95 @@ provider results, and MCP presentation responses remain untrusted data. The
 LLM must not construct authoritative correlation input, and truncated
 presentation output must not be reconstructed into later authoritative input.
 
-For Milestones 12-13, the application-controlled MCP client should discover
-the actual server schemas, validate them against the installed servers, select
+For Milestone 13, the application-controlled Groq layer should discover the
+actual server schemas, validate them against the installed servers, select
 metadata first, and load only the needed skills. It should acquire or retain
 authoritative parser, detection, and intelligence models outside the model
 context, pass those models to correlation tools, and keep bounded tool calls,
-conversation history, and cumulative model tokens. No LLM, production MCP
-client, Groq orchestration, or CLI is connected yet.
+conversation history, and cumulative model tokens. No LLM, Groq orchestration,
+or CLI is connected yet.
+
+## Implemented Custom MCP Client
+
+`client/` contains the production-oriented custom client and controlled
+execution layer. `registry.py` fixes exactly three local STDIO servers and
+seven tools: `servers.log_server` owns `list_fixture_logs`, `analyze_auth_log`,
+and `get_log_evidence`; `servers.intelligence_server` owns
+`enrich_public_ip`; and `servers.correlation_server` owns
+`correlate_auth_evidence`, `calculate_severity`, and `build_report`.
+
+`MCPClient` uses the installed official SDK (`ClientSession`,
+`StdioServerParameters`, and `stdio_client`) with the current interpreter,
+fixed `-m` module arguments, and a module-relative `final` working directory.
+It initializes and discovers every approved server inside an async context
+manager, validates exact tool inventories and relevant schemas, and closes
+all sessions and subprocess transports through `AsyncExitStack`. Initialization,
+discovery, and tool-call timeouts are each 10 seconds. Cancellation propagates
+to the caller; the context owner performs cleanup, but the client does not
+claim to terminate arbitrary work already running inside a server.
+
+`ControlledInvestigationClient` is the safe public execution interface. Its
+application-created handles support `start_fixture_investigation`, bounded
+`get_log_evidence`, authorized `enrich_public_ip`,
+`correlate_auth_evidence`, `calculate_severity`, and `build_report`. The raw
+transport invocation is private and is not an LLM-facing execute-any-tool
+interface. Client results preserve tool identity, success/error category,
+sanitized messages, structured presentation data, completeness, truncation,
+limitations, and budget usage. Raw MCP text, stack traces, credentials, and
+paths are not returned.
+
+Local authoritative evidence is acquired through the existing approved-fixture
+validator, bounded fixture reader, parser, and detector in application-owned
+code. The log MCP tools are still invoked through the client and their fixture
+and configuration identity is checked, but their bounded presentation findings
+are never promoted into authoritative state. The retained state contains only
+validated parser metadata, detection results, configuration, source identity,
+finding/evidence IDs, and normalized intelligence; it does not retain raw log
+lines or provider responses. Each state is generated with a new investigation
+identifier, isolated in memory, deep-copied on access, and discarded on close.
+
+Intelligence is retained only after the actual normalized `IntelligenceLookup`
+response is validated for the authorized canonical IP. Private, documentation,
+loopback, and unrelated IPs are rejected before an MCP call. IPv4-mapped IPv6
+is canonicalized, duplicate enrichment is rejected, and no second provider
+lookup is made for authoritative evidence. Correlation, severity, and report
+arguments are constructed internally from the active state and sent to the
+actual correlation MCP server; callers cannot supply findings, scores,
+weights, provider claims, trust flags, or provenance tokens. A truncated MCP
+presentation is never reconstructed into authoritative input.
+
+Each investigation admits at most 8 MCP invocation attempts, 3 distinct
+eligible public-IP targets, and 1 enrichment invocation per canonical IP.
+Failed calls consume an admitted attempt, rejected preconditions do not, and
+there are no retries or restarts. The existing 4,096-byte application response
+limit is enforced again by the client without silently truncating JSON. A
+standalone public-IP investigation is explicit and contains no local findings.
+
+Subprocess environments contain only required Windows process variables and
+Python settings. By default, tests set `SENTINELAI_DISABLE_DOTENV=1`; optional
+provider variables are accepted only for the intelligence server through an
+explicit application configuration. Groq credentials are never propagated,
+and provider credentials are not sent to log or correlation servers. The
+client does not inspect or print real credentials. This is a trusted local
+application boundary, not an operating-system isolation guarantee.
+
+Example sequence: `start_fixture_investigation("success_after_failures.log")`
+admits list and analysis calls; `get_log_evidence` retrieves selected IDs;
+`correlate_auth_evidence`, `calculate_severity`, and `build_report` use the
+same retained state. This consumes 6 of 8 attempts. A separate explicit
+`start_public_ip_investigation("8.8.8.8")` followed by
+`enrich_public_ip` consumes 1 attempt and, without credentials, reports
+unavailable coverage rather than making authenticated requests.
+
+The future Groq layer must use this handle-scoped interface, select skills
+through the existing loader, keep model context separate from authoritative
+state, and add model-turn and cumulative-token budgets. Production Groq
+orchestration and the interactive CLI remain deferred.
 
 ## Planned capabilities
 
-Remaining planned functionality includes the production MCP client, Groq
-orchestration, and interactive CLI integration.
+Remaining planned functionality includes Groq orchestration and interactive
+CLI integration.
 External intelligence will remain optional and
 will never be treated as proof of malicious activity or account compromise.
 
@@ -455,10 +532,10 @@ trusted skill files.
 
 ## Development status
 
-Current milestone: runtime-loadable defensive investigation skills.
+Current milestone: custom MCP client and controlled evidence execution.
 The project foundation, parser, detection engine, Log Analysis MCP server,
 offline AbuseIPDB/OTX adapters, Threat Intelligence MCP server, and this core
-assessment engine, correlation MCP server, and three investigation skills are
-implemented and tested. The production client, Groq orchestration, and CLI
+assessment engine, correlation MCP server, three investigation skills, and
+custom MCP client are implemented and tested. Groq orchestration and CLI
 remain planned. No authenticated live provider compatibility has been
 demonstrated.
