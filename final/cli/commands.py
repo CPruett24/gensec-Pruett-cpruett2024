@@ -36,7 +36,8 @@ class SentinelRuntime:
     @classmethod
     def from_environment(cls) -> "SentinelRuntime":
         """Load project configuration without displaying secret values."""
-        config = AgentConfig.from_environment(load_project_dotenv=True)
+        load_project_dotenv = os.environ.get("SENTINELAI_DISABLE_DOTENV") != "1"
+        config = AgentConfig.from_environment(load_project_dotenv=load_project_dotenv)
         provider_environment = {
             key: value
             for key in ("ABUSEIPDB_API_KEY", "OTX_API_KEY")
@@ -330,6 +331,11 @@ def _agent_result_from_report(
         authoritative_severity=severity,
         local_confidence=confidence,
         intelligence_coverage=str(coverage) if coverage is not None else None,
+        intelligence_providers=[
+            provider.model_dump(mode="json")
+            for lookup in retained_intelligence[:1]
+            for provider in lookup.providers[:2]
+        ],
         evidence_references=[item for item in evidence if isinstance(item, str)][:100]
         if isinstance(evidence, list)
         else [],

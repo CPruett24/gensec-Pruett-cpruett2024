@@ -102,6 +102,7 @@ class AgentResult(BaseModel):
     authoritative_severity: dict[str, Any] | None = None
     local_confidence: dict[str, Any] | None = None
     intelligence_coverage: str | None = None
+    intelligence_providers: list[dict[str, Any]] = Field(default_factory=list, max_length=2)
     evidence_references: list[str] = Field(default_factory=list, max_length=100)
     complete: bool = False
     limitations: list[str] = Field(default_factory=list, max_length=20)

@@ -607,6 +607,64 @@ terminal control-character removal. Mocked Groq behavior is not live provider
 verification. The existing suite continues to cover all parser, detector,
 correlation, intelligence, MCP, skill, and agent invariants.
 
+### Milestone 15 controlled live verification
+
+Live requests were limited to the explicitly authorized scenarios and were
+not used by the automated suite. The Groq command was:
+
+```powershell
+uv run python app.py --fixture success_after_failures.log --mode ai --allow-groq --request "Investigate the approved authentication fixture, identify repeated failures and any subsequent successful authentication, and produce an evidence-grounded defensive assessment."
+```
+
+The configured `openai/gpt-oss-120b` request authenticated successfully and
+returned two HTTP 200 responses. Native tool calling produced an actual
+approved `list_fixture_logs` action. The shared rolling token budget was
+exhausted before a complete model plan, so the truthful final mode was
+`deterministic_fallback`; the partial model trace was retained, the final
+MCP-backed report had score 4, medium severity, and high local confidence, and
+reported model usage was 2 requests and 2,683 tokens. This is partial live
+agentic verification, not a claim of complete live model-driven acceptance.
+
+The read-only intelligence command was:
+
+```powershell
+uv run python app.py --ip 8.8.8.8 --mode deterministic --allow-intelligence
+```
+
+One initial combined attempt and one permitted follow-up after a presentation
+correction were used. Both approved endpoints returned HTTP 200. The final
+normalized result was `complete`: AbuseIPDB returned `success`, an abuse
+confidence score of `0`, and `244` reports; OTX returned `success` and pulse
+count `0`. These values are supporting intelligence only, not proof of safety,
+maliciousness, or compromise. The standalone report correctly showed no local
+authentication assessment and used one enrichment plus one report MCP call.
+No raw provider response, credential, or authorization header was retained.
+
+The follow-up corrected standalone report presentation so normalized provider
+metrics remain visible even when no local authentication assessment exists.
+Offline regression coverage verifies missing-credential and normalized-provider
+rendering separately from live behavior.
+
+### Fresh-checkout reproducibility
+
+An isolated detached worktree was created from the previous committed state,
+the tracked Milestone 15 diff was applied without copying `.env`, and the
+following checks succeeded with CPython 3.12.10:
+
+```powershell
+uv sync --locked
+uv lock --check
+uv run python app.py --help
+uv run python app.py --list-fixtures
+uv run python app.py --fixture clean.log --mode deterministic
+uv run pytest -q
+```
+
+The isolated checkout reproduced 216 passed tests and the same one Windows
+symbolic-link skip. The temporary worktree and its environment were removed
+after verification; no credentials or generated artifacts were copied into
+the repository.
+
 ## Planned capabilities
 
 Remaining work is final screencast and submission preparation, which are
@@ -649,6 +707,8 @@ offline AbuseIPDB/OTX adapters, Threat Intelligence MCP server, and this core
 assessment engine, correlation MCP server, three investigation skills, and
 custom MCP client are implemented and tested. The bounded Groq orchestration
 and integrated CLI are implemented and tested with mocked responses and actual
-local MCP servers. No authenticated live Groq or security-provider compatibility
-has been demonstrated, token estimates remain approximate, and final screencast
-recording remains outside the repository milestone.
+local MCP servers. Controlled live Groq authentication and read-only provider
+compatibility were verified as documented above; complete live model planning
+was not achieved within the conservative rolling token budget. Token estimates
+remain approximate, and final screencast recording remains outside the
+repository milestone.

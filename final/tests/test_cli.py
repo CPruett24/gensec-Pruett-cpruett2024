@@ -57,6 +57,17 @@ def test_import_and_argument_parser_are_side_effect_free() -> None:
     assert args.allow_groq is False
 
 
+def test_offline_runtime_switch_does_not_load_project_dotenv(monkeypatch) -> None:
+    """The offline acceptance switch prevents CLI credential loading."""
+    monkeypatch.setenv("SENTINELAI_DISABLE_DOTENV", "1")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("ABUSEIPDB_API_KEY", raising=False)
+    monkeypatch.delenv("OTX_API_KEY", raising=False)
+    runtime = SentinelRuntime.from_environment()
+    assert runtime.config.api_key is None
+    assert runtime.provider_environment == {}
+
+
 def test_deterministic_clean_fixture_uses_actual_mcp_and_no_model() -> None:
     """The clean application workflow uses local MCP only."""
     runtime = SentinelRuntime(config=AgentConfig(api_key=None))
@@ -98,7 +109,9 @@ def test_deterministic_success_fixture_preserves_score_and_confidence() -> None:
     assert result.local_confidence["level"] == "high"
     assert result.scope["threshold"] == 3
     assert any(item.action == "build_report" for item in result.tool_trace)
-    assert "192.0.2.44" in render_result(result)
+    output = render_result(result)
+    assert "192.0.2.44" in output
+    assert "underlying application evidence was retained" in output
 
 
 def test_mocked_ai_application_uses_actual_mcp_and_observation_safe_output() -> None:
@@ -195,6 +208,10 @@ def test_authorized_credential_free_public_ip_reports_unavailable_coverage() -> 
     assert result.mcp_budget.enrichment_invocations == 1
     assert result.authoritative_report is not None
     assert result.intelligence_coverage == "unavailable"
+    assert [item["status"] for item in result.intelligence_providers] == [
+        "missing_credentials",
+        "missing_credentials",
+    ]
     assert "no local incident assessment" in render_result(result)
 
 

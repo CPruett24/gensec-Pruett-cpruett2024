@@ -125,12 +125,18 @@ def render_result(result: AgentResult) -> str:
     """Render authoritative fields and bounded execution metadata."""
     report = result.authoritative_report or {}
     report_data = report.get("result") if isinstance(report, dict) else None
+    presentation_truncated = bool(report.get("response_truncated")) if isinstance(report, dict) else False
+    completeness = (
+        "presentation truncated; underlying application evidence was retained"
+        if presentation_truncated
+        else "yes" if result.complete else "no"
+    )
     lines = [
         "Investigation report",
         f"  Scope: {safe_terminal_text(_scope_label(result.scope), 180)}",
         f"  Execution mode: {safe_terminal_text(result.execution_mode, 80)}",
         f"  Selected skills: {safe_terminal_text(', '.join(result.selected_skills) or 'none', 180)}",
-        f"  Complete: {'yes' if result.complete else 'no'}",
+        f"  Complete: {completeness}",
     ]
     if isinstance(report_data, dict):
         assessments = report_data.get("assessments", [])
@@ -146,6 +152,9 @@ def render_result(result: AgentResult) -> str:
                     f"{safe_terminal_text(result.intelligence_coverage, 40)} "
                     "(no local incident assessment was produced)."
                 )
+            if result.intelligence_providers:
+                lines.append("  External intelligence results:")
+                lines.extend(_render_providers(result.intelligence_providers))
         lines.extend(_render_recommendations(report_data.get("recommendations")))
     if result.fallback_reason:
         lines.append(f"  Fallback/status: {safe_terminal_text(result.fallback_reason, 180)}")
@@ -216,17 +225,27 @@ def _render_assessment(assessment: object) -> list[str]:
     providers = assessment.get("provider_summaries")
     if isinstance(providers, list) and providers:
         lines.append("      External intelligence:")
-        for provider in providers[:2]:
-            if isinstance(provider, dict):
-                metrics = []
-                for key in ("abuse_confidence_score", "total_reports", "pulse_count"):
-                    if provider.get(key) is not None:
-                        metrics.append(f"{key}={provider[key]}")
-                suffix = f" ({', '.join(metrics)})" if metrics else ""
-                lines.append(
-                    f"        - {safe_terminal_text(provider.get('provider', 'provider'), 40)}: "
-                    f"{safe_terminal_text(provider.get('status', 'unknown'), 50)}{suffix}"
-                )
+        lines.extend(_render_providers(providers))
+    return lines
+
+
+def _render_providers(providers: object) -> list[str]:
+    """Render normalized provider identity, status, and numeric metrics only."""
+    if not isinstance(providers, list):
+        return []
+    lines = []
+    for provider in providers[:2]:
+        if not isinstance(provider, dict):
+            continue
+        metrics = []
+        for key in ("abuse_confidence_score", "total_reports", "pulse_count"):
+            if provider.get(key) is not None:
+                metrics.append(f"{key}={provider[key]}")
+        suffix = f" ({', '.join(metrics)})" if metrics else ""
+        lines.append(
+            f"    - {safe_terminal_text(provider.get('provider', 'provider'), 40)}: "
+            f"{safe_terminal_text(provider.get('status', 'unknown'), 50)}{suffix}"
+        )
     return lines
 
 
