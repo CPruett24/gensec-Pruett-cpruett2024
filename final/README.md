@@ -359,10 +359,69 @@ original application-owned evidence state and must not be fed into later
 deterministic tools as authoritative input. Errors are short and sanitized;
 untrusted evidence and provider content are never echoed.
 
+## Implemented Investigation Skills
+
+`skills/` contains exactly three application-owned, runtime-loadable Markdown
+skills:
+
+- `authentication-investigation` guides bounded use of the three offline log
+  tools and interpretation of parser, detection, conflict, and evidence limits.
+- `threat-intelligence-triage` guides eligibility, privacy, provider status,
+  coverage, and optional `enrich_public_ip` use.
+- `incident-assessment-reporting` guides the three correlation tools, the
+  educational severity policy, confidence/coverage separation, and concise
+  reports.
+
+Each `SKILL.md` uses a deliberately small UTF-8 header:
+`---`, `name: <approved-id>`, `description: <bounded text>`, `---`, followed
+by instructions. This is a project-local format, not a claim of formal
+compatibility with an external skill framework. The authored instruction body
+target is 4,096 bytes and the hard per-file limit is 8,192 bytes. The loader
+enforces a 12,288-byte aggregate instruction limit; it rejects oversize files
+and never silently truncates them. These byte limits do not guarantee a token
+count or leave room for tool schemas, evidence, conversation, or output.
+
+`skills.loader` exposes `discover_skills()`, `load_skill(skill_id)`, and
+`load_skills(skill_ids)`. Discovery returns only validated metadata in stable
+registry order. Loading accepts only the three logical identifiers, deduplicates
+multi-skill requests, preserves deterministic registry order, and returns
+validated metadata plus complete instructions. Example:
+
+```python
+from skills.loader import discover_skills, load_skills
+
+descriptions = discover_skills()
+selected = load_skills(["authentication-investigation", "incident-assessment-reporting"])
+```
+
+The loader resolves its own project directory, allows only registered
+`<skill>/SKILL.md` resources, checks path-aware containment and reparse points,
+uses explicit UTF-8 decoding, bounds reads before decoding, and returns
+sanitized errors. It does not discover arbitrary files, execute Markdown,
+import referenced scripts, make network requests, or modify resources. A user
+with permission to modify trusted application files could alter skill
+instructions; containment and metadata validation are not cryptographic
+authenticity.
+
+Skills provide behavioral guidance, not independent security enforcement. The
+future application must enforce tool permissions, evidence acquisition,
+provenance, IP and evidence-count limits, and model/tool/token budgets. Logs,
+provider results, and MCP presentation responses remain untrusted data. The
+LLM must not construct authoritative correlation input, and truncated
+presentation output must not be reconstructed into later authoritative input.
+
+For Milestones 12-13, the application-controlled MCP client should discover
+the actual server schemas, validate them against the installed servers, select
+metadata first, and load only the needed skills. It should acquire or retain
+authoritative parser, detection, and intelligence models outside the model
+context, pass those models to correlation tools, and keep bounded tool calls,
+conversation history, and cumulative model tokens. No LLM, production MCP
+client, Groq orchestration, or CLI is connected yet.
+
 ## Planned capabilities
 
-Remaining planned functionality includes custom investigation skills, the
-production MCP client, Groq orchestration, and interactive CLI integration.
+Remaining planned functionality includes the production MCP client, Groq
+orchestration, and interactive CLI integration.
 External intelligence will remain optional and
 will never be treated as proof of malicious activity or account compromise.
 
@@ -388,12 +447,18 @@ messages are supported. The parser accepts private and documentation IPs as
 valid local evidence; later enrichment boundaries must independently decide
 whether an address is eligible for external lookup.
 
+On this Windows environment, the existing suite has one documented skip because
+the host denies symbolic-link creation. Direct path-containment checks still
+run; link-escape coverage executes when the operating system permits creating a
+test link. This limitation does not establish cryptographic authenticity for
+trusted skill files.
+
 ## Development status
 
-Current milestone: evidence correlation MCP exposure over deterministic core
-assessment.
+Current milestone: runtime-loadable defensive investigation skills.
 The project foundation, parser, detection engine, Log Analysis MCP server,
 offline AbuseIPDB/OTX adapters, Threat Intelligence MCP server, and this core
-assessment engine are implemented and tested. Investigation skills, production
-client, and LLM orchestration remain planned. No authenticated live provider
-compatibility has been demonstrated.
+assessment engine, correlation MCP server, and three investigation skills are
+implemented and tested. The production client, Groq orchestration, and CLI
+remain planned. No authenticated live provider compatibility has been
+demonstrated.
