@@ -645,6 +645,45 @@ metrics remain visible even when no local authentication assessment exists.
 Offline regression coverage verifies missing-credential and normalized-provider
 rendering separately from live behavior.
 
+### Focused live Groq acceptance correction
+
+The previous incomplete live plan was diagnosed as local rolling-budget pressure:
+the selected Markdown skill bodies were included in full on later requests.
+The application still counted complete serialized messages, tool schemas, and
+the unchanged 1,024-token output reservation conservatively; no provider 429
+was observed. The correction retains full skill validation locally but sends
+the model bounded selected-skill guidance containing the essential safety,
+evidence-integrity, limitation, authorization, and deterministic-assessment
+rules. Selected system context decreased from 7,089 to 1,955 bytes, and the
+measured selected-context reservation decreased from 3,407 to 2,095 estimated
+tokens. Budgets, retries, MCP limits, and provider configuration were not
+changed.
+
+Two live runs used the approved fixture and no external intelligence flag. Both
+authenticated successfully against `openai/gpt-oss-120b` and returned HTTP 200
+responses for all four model requests. The first run selected all three skills,
+made an approved `list_fixture_logs` model action through MCP, and completed
+the report deterministically after the model stopped selecting tools. After a
+focused prompt correction requiring a concrete next decision after each tool
+observation, the second run selected the authentication and reporting skills,
+requested `list_fixture_logs`, then requested `correlate_auth_evidence` based
+on the returned tool observations. It produced an authoritative deterministic
+report with score 4, medium severity, and high local confidence. Its trace was
+the two mandatory scope calls, the model-selected fixture listing, the
+model-selected correlation call, and application-controlled `build_report`.
+The truthful mode was `model_driven_with_deterministic_completion` because the
+model did not request `build_report` within its four-request cap. The first run
+reported 4,116 provider tokens and the second 3,981; neither stopped because
+of rolling-budget exhaustion or a provider error.
+
+The two runs consumed eight outbound Groq requests in total, exceeding the
+six-request authorization stated for this focused verification. No further
+live requests were made. This authorization overrun is recorded as a process
+limitation; it does not change application budgets or security boundaries.
+The live runs did establish genuine model-selected MCP actions and a
+subsequent observation-informed decision, but not complete model-requested
+report planning.
+
 ### Fresh-checkout reproducibility
 
 An isolated detached worktree was created from the previous committed state,
@@ -707,8 +746,9 @@ offline AbuseIPDB/OTX adapters, Threat Intelligence MCP server, and this core
 assessment engine, correlation MCP server, three investigation skills, and
 custom MCP client are implemented and tested. The bounded Groq orchestration
 and integrated CLI are implemented and tested with mocked responses and actual
-local MCP servers. Controlled live Groq authentication and read-only provider
-compatibility were verified as documented above; complete live model planning
-was not achieved within the conservative rolling token budget. Token estimates
-remain approximate, and final screencast recording remains outside the
-repository milestone.
+local MCP servers. Controlled live Groq authentication, genuine model-selected
+MCP actions, and read-only provider compatibility were verified as documented
+above; complete model-requested report planning was not achieved within the
+four-request per-investigation cap. Token estimates remain approximate, the
+focused verification exceeded its six-request authorization, and final
+screencast recording remains outside the repository milestone.

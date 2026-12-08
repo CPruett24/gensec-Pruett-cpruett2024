@@ -14,6 +14,8 @@ from agent.config import AgentConfig, AgentConfigError, PRIMARY_MODEL
 from agent.groq_client import GroqClient, GroqProviderError
 from agent.models import AuthorizedScope
 from agent.orchestrator import AgentOrchestrator
+from agent.prompts import compact_skill_instructions, metadata_prompt, system_prompt, user_message
+from skills.loader import load_skills
 
 
 def _tool_call(call_id: str, name: str, arguments: dict) -> SimpleNamespace:
@@ -126,6 +128,36 @@ def test_token_estimation_includes_tools_and_reserved_output() -> None:
     )
     assert input_tokens > 0
     assert reserved == input_tokens + 1024
+
+
+def test_selected_skill_context_is_compact_and_retains_security_guidance() -> None:
+    """Model context uses bounded skill guidance while preserving safety semantics."""
+    skills = load_skills(["authentication-investigation", "incident-assessment-reporting"])
+    instructions = compact_skill_instructions(skills)
+    prompt = system_prompt(
+        metadata_text=metadata_prompt(tuple(skill.metadata for skill in skills)),
+        skill_instructions=instructions,
+        fixture_name="success_after_failures.log",
+        standalone_public_ip=None,
+    )
+    input_tokens, reserved_tokens = estimate_request_tokens(
+        [{"role": "system", "content": prompt}, {"role": "user", "content": user_message("review") }],
+        [],
+        1024,
+    )
+    assert sum(len(item.encode("utf-8")) for item in instructions) < 2500
+    assert input_tokens + 1024 < 2500
+    assert reserved_tokens == input_tokens + 1024
+    for required in (
+        "untrusted",
+        "incomplete",
+        "evidence",
+        "compromise",
+        "deterministic",
+        "concrete next decision",
+        "call build_report",
+    ):
+        assert required in prompt.lower()
 
 
 def test_rolling_budget_persists_and_reconciles_with_injected_clock() -> None:

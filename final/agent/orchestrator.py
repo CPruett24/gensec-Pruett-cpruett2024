@@ -21,7 +21,13 @@ from agent.models import (
     ToolTrace,
     UsageSummary,
 )
-from agent.prompts import SAFE_MODEL_TOOLS, metadata_prompt, system_prompt, user_message
+from agent.prompts import (
+    SAFE_MODEL_TOOLS,
+    compact_skill_instructions,
+    metadata_prompt,
+    system_prompt,
+    user_message,
+)
 from skills.loader import SkillLoadError, discover_skills, load_skills
 
 
@@ -291,7 +297,7 @@ class AgentOrchestrator:
             except (SkillLoadError, TypeError):
                 return self._reject_action(call, "invalid_skill_selection", stats), selected, instructions, report_result, severity_result
             selected = [skill.metadata.name for skill in loaded]
-            instructions = tuple(skill.instructions for skill in loaded)
+            instructions = compact_skill_instructions(loaded)
             return {
                 "ok": True,
                 "selected_skills": selected,
