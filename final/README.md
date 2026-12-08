@@ -490,17 +490,56 @@ same retained state. This consumes 6 of 8 attempts. A separate explicit
 `enrich_public_ip` consumes 1 attempt and, without credentials, reports
 unavailable coverage rather than making authenticated requests.
 
-The future Groq layer must use this handle-scoped interface, select skills
-through the existing loader, keep model context separate from authoritative
-state, and add model-turn and cumulative-token budgets. Production Groq
-orchestration and the interactive CLI remain deferred.
+## Implemented bounded Groq agentic orchestration
+
+`agent/` provides the bounded model-planning layer. `AgentOrchestrator.run()`
+accepts a user request and an application-created `AuthorizedScope`; it starts
+the approved investigation, selectively loads the three Markdown skills, sends
+only compact safe tool schemas to Groq, and dispatches model actions through
+the existing `ControlledInvestigationClient`. The model never supplies an
+investigation object, authoritative evidence, scores, credentials, paths,
+URLs, shell commands, or remediation actions. Correlation, severity, and
+report inputs remain application-controlled.
+
+The installed official Groq SDK is used through `GroqClient` with native
+function calling, `openai/gpt-oss-120b`, low reasoning effort, hidden reasoning
+output, a 1,024-token completion limit, a 20-second request timeout, and no
+client retries. The optional configured `openai/gpt-oss-20b` identifier is
+validated for future explicit use but is not automatically substituted after a
+failure. Groq model availability and account entitlement are not established
+by offline tests. The request and reasoning parameters follow the
+[Groq API reference](https://console.groq.com/docs/api-reference) and the
+[Groq reasoning documentation](https://console.groq.com/docs/reasoning).
+
+Each investigation admits at most four model requests. A shared
+`RollingTokenBudget` targets 6,000 estimated or provider-reported tokens in a
+60-second rolling window across orchestrator instances. Estimates are bounded
+UTF-8 JSON approximations; provider totals are reconciled when present, and an
+over-budget request is not sent. Context history is limited to the system
+policy, user scope, recent tool exchanges, and bounded observations. Tool
+responses, logs, and external intelligence remain untrusted data. No API key
+is placed in model messages, traces, exceptions, or result fields.
+
+When credentials are missing, a provider fails, a request is rate-limited, or a
+budget is exhausted, the orchestrator does not retry or reset usage. It
+continues with a deterministic MCP-backed report when possible and labels the
+execution mode and limitation. A model-requested `build_report` is terminal;
+otherwise bounded deterministic completion supplies the report. Authoritative
+severity, local confidence, intelligence coverage, evidence references, and
+completeness are copied from validated application state rather than model
+narrative. The model narrative is optional and clearly separated.
+
+Credential-free verification includes mocked native Groq responses combined
+with actual local MCP STDIO servers, missing-credential and provider-failure
+fallbacks, cumulative request and token limits, malformed tool arguments,
+untrusted prompt-injection text, and unauthorized action rejection. These are
+offline tests; no live Groq request or security-provider request is made.
 
 ## Planned capabilities
 
-Remaining planned functionality includes Groq orchestration and interactive
-CLI integration.
-External intelligence will remain optional and
-will never be treated as proof of malicious activity or account compromise.
+The remaining planned capability is the interactive CLI entry point in
+`app.py`. External intelligence remains optional and will never be treated as
+proof of malicious activity or account compromise.
 
 ## Security boundaries
 
@@ -532,10 +571,11 @@ trusted skill files.
 
 ## Development status
 
-Current milestone: custom MCP client and controlled evidence execution.
+Current milestone: bounded Groq agentic investigation orchestration.
 The project foundation, parser, detection engine, Log Analysis MCP server,
 offline AbuseIPDB/OTX adapters, Threat Intelligence MCP server, and this core
 assessment engine, correlation MCP server, three investigation skills, and
-custom MCP client are implemented and tested. Groq orchestration and CLI
-remain planned. No authenticated live provider compatibility has been
-demonstrated.
+custom MCP client are implemented and tested. The bounded Groq orchestration
+is implemented and tested with mocked responses; the interactive CLI remains
+planned. No authenticated live Groq or security-provider compatibility has
+been demonstrated, and token estimates remain approximate.

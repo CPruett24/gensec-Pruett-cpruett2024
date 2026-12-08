@@ -150,6 +150,10 @@ class ControlledInvestigationClient:
         """Return current bounded usage for an active scope."""
         return self._state(handle).budget.snapshot()
 
+    async def list_fixture_logs(self, handle: InvestigationHandle) -> ClientToolResult:
+        """List approved fixtures through the active application scope."""
+        return await self._invoke(handle, "list_fixture_logs", {})
+
     async def get_log_evidence(
         self, handle: InvestigationHandle, event_ids: list[str]
     ) -> ClientToolResult:
