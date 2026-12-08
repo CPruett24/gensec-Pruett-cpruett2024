@@ -67,10 +67,11 @@ class _ExecutionState:
 
     handle: InvestigationHandle
     budget: _Budget
+    trace: list[ClientToolResult] = field(default_factory=list)
 
 
 class ControlledInvestigationClient:
-    """Safe high-level client for future application or LLM orchestration.
+    """Safe high-level client for application and LLM orchestration.
 
     Public methods accept an application-created handle and small requests.
     They never accept caller-authored ``CorrelationInput`` or derived security
@@ -78,11 +79,16 @@ class ControlledInvestigationClient:
     server using a fresh model built from ``EvidenceStore``.
     """
 
-    def __init__(self, mcp_client: MCPClient | None = None) -> None:
+    def __init__(
+        self,
+        mcp_client: MCPClient | None = None,
+        *,
+        close_mcp_client: bool | None = None,
+    ) -> None:
         self.mcp_client = mcp_client or MCPClient()
         self.evidence = EvidenceStore()
         self._states: dict[str, _ExecutionState] = {}
-        self._owns_client = mcp_client is None
+        self._owns_client = mcp_client is None if close_mcp_client is None else close_mcp_client
 
     async def __aenter__(self) -> "ControlledInvestigationClient":
         await self.mcp_client.connect()
@@ -102,6 +108,10 @@ class ControlledInvestigationClient:
     def tool_descriptions(self):
         """Return concise discovered descriptions after MCP startup."""
         return self.mcp_client.tool_descriptions()
+
+    async def list_approved_fixtures(self) -> ClientToolResult:
+        """List allowlisted fixtures without creating an investigation budget."""
+        return await self.mcp_client._invoke_approved_tool("list_fixture_logs", {})
 
     async def start_fixture_investigation(
         self, log_name: str, *, threshold: int = 3, window_minutes: int = 15
@@ -154,6 +164,11 @@ class ControlledInvestigationClient:
         """List approved fixtures through the active application scope."""
         return await self._invoke(handle, "list_fixture_logs", {})
 
+    def execution_trace(self, handle: InvestigationHandle) -> tuple[ClientToolResult, ...]:
+        """Return deep-copied results for actual MCP calls in this scope."""
+        state = self._state(handle)
+        return tuple(item.model_copy(deep=True) for item in state.trace)
+
     async def get_log_evidence(
         self, handle: InvestigationHandle, event_ids: list[str]
     ) -> ClientToolResult:
@@ -204,6 +219,7 @@ class ControlledInvestigationClient:
             "enrich_public_ip", {"ip_address": canonical}
         )
         result = result.model_copy(update={"budget_used": state.budget.invocation_attempts})
+        state.trace.append(result)
         if not result.ok:
             return result
         try:
@@ -259,7 +275,9 @@ class ControlledInvestigationClient:
         except ExecutionError as error:
             return self._budget_failure(handle, str(error))
         result = await self.mcp_client._invoke_approved_tool(tool_name, arguments)
-        return result.model_copy(update={"budget_used": state.budget.invocation_attempts})
+        result = result.model_copy(update={"budget_used": state.budget.invocation_attempts})
+        state.trace.append(result)
+        return result
 
     def _state(self, handle: InvestigationHandle) -> _ExecutionState:
         """Resolve only an active application-created investigation ID."""

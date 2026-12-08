@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 import json
-from typing import Any
+from typing import Any, Callable
 
 from client.execution import ControlledInvestigationClient, ExecutionError
+from client.mcp_client import MCPClient
 from client.models import ClientToolResult, InvestigationHandle
 from agent.budget import RollingTokenBudget, TokenBudgetError, estimate_request_tokens
 from agent.config import AgentConfig
@@ -79,6 +80,7 @@ class AgentOrchestrator:
         config: AgentConfig | None = None,
         groq_client: GroqClient | None = None,
         token_budget: RollingTokenBudget | None = None,
+        mcp_client_factory: Callable[[], MCPClient] | None = None,
     ) -> None:
         self.config = config or AgentConfig.from_environment()
         self.groq = groq_client or GroqClient(self.config)
@@ -87,13 +89,20 @@ class AgentOrchestrator:
             max_tokens=self.config.rolling_token_target,
             window_seconds=self.config.rolling_window_seconds,
         )
+        self._mcp_client_factory = mcp_client_factory
 
     async def close(self) -> None:
         """Close an internally owned Groq transport."""
         if self._owns_groq:
             await self.groq.aclose()
 
-    async def run(self, request: str, scope: AuthorizedScope | dict[str, Any]) -> AgentResult:
+    async def run(
+        self,
+        request: str,
+        scope: AuthorizedScope | dict[str, Any],
+        *,
+        allow_intelligence: bool = False,
+    ) -> AgentResult:
         """Run one bounded investigation or a truthful clarification/fallback."""
         try:
             bounded_request = self._validate_request(request)
@@ -109,7 +118,11 @@ class AgentOrchestrator:
         handle: InvestigationHandle | None = None
         fallback_reason: str | None = None
         try:
-            async with ControlledInvestigationClient() as client:
+            controlled_client = ControlledInvestigationClient(
+                mcp_client=self._mcp_client_factory() if self._mcp_client_factory else None,
+                close_mcp_client=True,
+            )
+            async with controlled_client as client:
                 try:
                     if authorized_scope.fixture_name:
                         handle = await client.start_fixture_investigation(
@@ -133,6 +146,7 @@ class AgentOrchestrator:
                         bounded_request,
                         authorized_scope,
                         stats,
+                        allow_intelligence,
                     )
                 except (GroqProviderError, TokenBudgetError) as error:
                         fallback_reason = error.category if isinstance(error, GroqProviderError) else str(error)
@@ -165,6 +179,7 @@ class AgentOrchestrator:
         request: str,
         scope: AuthorizedScope,
         stats: _RunStats,
+        allow_intelligence: bool,
     ) -> tuple[list[str], ClientToolResult | None, ClientToolResult | None]:
         """Make at most four native function-calling decisions."""
         metadata = discover_skills()
@@ -229,6 +244,7 @@ class AgentOrchestrator:
                     report_result,
                     severity_result,
                     stats,
+                    allow_intelligence,
                 )
                 if instructions != previous_instructions:
                     messages[0] = {
@@ -261,6 +277,7 @@ class AgentOrchestrator:
         report_result: ClientToolResult | None,
         severity_result: ClientToolResult | None,
         stats: _RunStats,
+        allow_intelligence: bool,
     ) -> tuple[dict[str, Any], list[str], tuple[str, ...], ClientToolResult | None, ClientToolResult | None]:
         """Validate one model action before any controlled execution."""
         if call.invalid_arguments or call.arguments is None or call.name not in MODEL_ACTIONS:
@@ -283,6 +300,10 @@ class AgentOrchestrator:
 
         if call.name not in _MCP_ACTIONS:
             return self._reject_action(call, "unsupported_action", stats), selected, instructions, report_result, severity_result
+        if call.name == "enrich_public_ip" and not allow_intelligence:
+            return self._reject_action(
+                call, "external_intelligence_not_authorized", stats
+            ), selected, instructions, report_result, severity_result
         if client.budget(handle).invocation_attempts >= 7 and call.name != "build_report":
             return self._reject_action(call, "reserved_report_budget", stats), selected, instructions, report_result, severity_result
         result: ClientToolResult
@@ -382,13 +403,15 @@ class AgentOrchestrator:
             limitations.append("Deterministic report presentation was truncated; underlying state was not replaced.")
         if fallback_reason:
             limitations.append("Groq planning was unavailable or exhausted; deterministic completion was used.")
+        actual_trace = [_trace_from_client_result(item) for item in client.execution_trace(handle)]
+        rejected_trace = [item for item in stats.traces if item.status == "rejected"]
         return AgentResult(
             investigation_id=handle.investigation_id,
             execution_mode=mode,
             selected_skills=selected_skills,
             model=stats.model_name,
             scope=scope.model_dump(mode="json"),
-            tool_trace=stats.traces[:8],
+            tool_trace=(actual_trace + rejected_trace)[:8],
             mcp_budget=client.budget(handle),
             usage=stats.usage(self.config.rolling_token_target),
             authoritative_report=report_data,
@@ -453,6 +476,17 @@ class AgentOrchestrator:
         """Return a compact rejection observation without echoing arguments."""
         stats.traces.append(ToolTrace(action=call.name, status="rejected", error_category=category))
         return {"ok": False, "action": call.name, "error_category": category}
+
+
+def _trace_from_client_result(result: ClientToolResult) -> ToolTrace:
+    """Convert an actual controlled-client result into a bounded trace item."""
+    return ToolTrace(
+        action=result.tool_name,
+        status="executed" if result.ok else "failed",
+        error_category=result.error_category,
+        budget_used=result.budget_used,
+        response_truncated=result.response_truncated,
+    )
 
 
 def _assistant_message(response: ModelResponse) -> dict[str, Any]:

@@ -7,7 +7,7 @@ evidence analysis with optional threat-intelligence enrichment.
 
 ## Approved architecture
 
-- `app.py` will be the interactive CLI, custom MCP client, and manual Groq
+- `app.py` is the interactive CLI and application entry point; it uses the custom MCP client and manual Groq
   tool-calling orchestrator.
 - Three focused FastMCP servers will run over local STDIO: log analysis,
   threat intelligence, and incident correlation.
@@ -247,7 +247,7 @@ deterministic core engine independent of MCP, external network access, and
 LLMs. A `CorrelationInput` represents one investigation source identifier,
 validated detection result, optional bounded parser statistics, an explicit
 intelligence-request flag, and normalized intelligence records. Pydantic
-validation establishes structure only; the future application must control
+validation establishes structure only; the application must control
 evidence acquisition and prevent the LLM from supplying fabricated
 authoritative evidence.
 
@@ -343,7 +343,7 @@ core. It exposes exactly three tools:
 Launch it from `final` with `uv run python -m servers.correlation_server`.
 The server performs no network, shell, filesystem, credential, LLM, or
 persistent-state operations. Structured Pydantic validation is not
-authenticated provenance: a future application client must acquire evidence,
+authenticated provenance: the application client must acquire evidence,
 validate it, retain it in application-controlled state, and pass the original
 validated inputs to each operation. The LLM cannot author scores, weights,
 confidence, findings, provider results, or conclusions, and no provenance
@@ -404,19 +404,11 @@ instructions; containment and metadata validation are not cryptographic
 authenticity.
 
 Skills provide behavioral guidance, not independent security enforcement. The
-future application must enforce tool permissions, evidence acquisition,
+application and orchestrator enforce tool permissions, evidence acquisition,
 provenance, IP and evidence-count limits, and model/tool/token budgets. Logs,
 provider results, and MCP presentation responses remain untrusted data. The
 LLM must not construct authoritative correlation input, and truncated
 presentation output must not be reconstructed into later authoritative input.
-
-For Milestone 13, the application-controlled Groq layer should discover the
-actual server schemas, validate them against the installed servers, select
-metadata first, and load only the needed skills. It should acquire or retain
-authoritative parser, detection, and intelligence models outside the model
-context, pass those models to correlation tools, and keep bounded tool calls,
-conversation history, and cumulative model tokens. No LLM, Groq orchestration,
-or CLI is connected yet.
 
 ## Implemented Custom MCP Client
 
@@ -535,11 +527,91 @@ fallbacks, cumulative request and token limits, malformed tool arguments,
 untrusted prompt-injection text, and unauthorized action rejection. These are
 offline tests; no live Groq request or security-provider request is made.
 
+## Implemented interactive and noninteractive application
+
+`app.py` is the professor-required entry point. It performs no server startup
+when imported. Running `uv run python app.py` displays sanitized configuration
+status, verifies the three local MCP servers and seven approved tools, lists
+the three runtime skill metadata entries, and presents an iterative menu:
+
+1. Investigate authentication logs.
+2. Investigate one public IP.
+3. List approved fixtures.
+4. View skills and MCP tools.
+5. View capabilities and limitations.
+0. Exit.
+
+The fixture workflow discovers the allowlisted logical names through the
+controlled client, validates threshold 2--100 and window 1--120 minutes,
+accepts a bounded optional request, and asks separately about Groq and
+intelligence disclosure. The IP workflow accepts only a canonical globally
+routable address. Documentation, private, loopback, reserved, malformed,
+hostname, URL, CIDR, port, and mapped-private addresses are rejected before
+provider access. Blank input, EOF, invalid choices, and interrupts return
+safely to the menu or exit without recursive menu calls.
+
+Deterministic mode performs no Groq request. AI-assisted mode requires an
+explicit Groq authorization and sends only the bounded normalized context
+allowed by `AgentOrchestrator`; declining authorization runs deterministic
+analysis instead. Intelligence is independently authorized. When denied, no
+provider credentials are passed to the intelligence MCP subprocess and no
+enrichment call is made. When allowed, only eligible source IPs derived from
+the authoritative application state are sent; missing credentials and provider
+failures remain explicit statuses. Authorization is per investigation and is
+never inferred from model instructions.
+
+The terminal renderer displays scope, actual execution mode, selected skills,
+per-IP findings, severity and policy version, local confidence, provider
+coverage and normalized metrics, evidence references, recommendations,
+completeness, limitations, model/MCP budgets, and the recorded actual tool
+trace. It does not display raw authentication lines, full provider responses,
+prompts, hidden reasoning, credentials, internal paths, or unrestricted model
+arguments. AI narrative is labeled non-authoritative. Severity is copied from
+the deterministic report and is never recomputed by the renderer.
+
+The CLI also supports reproducible noninteractive commands:
+
+```powershell
+uv run python app.py --help
+uv run python app.py --list-fixtures
+uv run python app.py --capabilities
+uv run python app.py --fixture success_after_failures.log --mode deterministic
+uv run python app.py --fixture success_after_failures.log --mode ai --allow-groq
+uv run python app.py --ip 8.8.8.8 --mode deterministic
+uv run python app.py --ip 8.8.8.8 --mode deterministic --allow-intelligence
+```
+
+`--allow-groq` and `--allow-intelligence` are separate explicit
+authorizations; they are not credentials and no credential option exists.
+Deterministic operation is the default. `--request` is bounded, and fixture
+configuration options are rejected for IP investigations. Invalid combinations
+return a nonzero exit code. The examples using `--allow-intelligence` may
+report unavailable or missing-credential coverage when no provider keys are
+configured; offline verification never makes authenticated requests.
+
+`cli/commands.py` reuses the existing controlled client and keeps the shared
+process-level Groq rolling budget. Application-created injected MCP clients
+are explicitly closed after each investigation, while the startup discovery
+client is retained and closed once at application shutdown. Investigation state
+is discarded by the controlled client after each scope. Cancellation propagates
+to the existing lifecycle owner; the application does not claim to terminate
+arbitrary work already running in a child process.
+
+### Integrated offline verification
+
+`tests/test_cli.py` exercises import side-effect safety, deterministic clean
+and success fixtures, actual MCP report construction, mocked Groq planning with
+actual MCP servers, AI-authorization denial, intelligence-authorization
+denial, malformed and prompt-injection fixtures, public-IP scope handling, and
+terminal control-character removal. Mocked Groq behavior is not live provider
+verification. The existing suite continues to cover all parser, detector,
+correlation, intelligence, MCP, skill, and agent invariants.
+
 ## Planned capabilities
 
-The remaining planned capability is the interactive CLI entry point in
-`app.py`. External intelligence remains optional and will never be treated as
-proof of malicious activity or account compromise.
+Remaining work is final screencast and submission preparation, which are
+outside this milestone. External intelligence remains optional and will never
+be treated as proof of malicious activity or account compromise.
 
 ## Security boundaries
 
@@ -571,11 +643,12 @@ trusted skill files.
 
 ## Development status
 
-Current milestone: bounded Groq agentic investigation orchestration.
+Current milestone: integrated interactive and noninteractive CLI application.
 The project foundation, parser, detection engine, Log Analysis MCP server,
 offline AbuseIPDB/OTX adapters, Threat Intelligence MCP server, and this core
 assessment engine, correlation MCP server, three investigation skills, and
 custom MCP client are implemented and tested. The bounded Groq orchestration
-is implemented and tested with mocked responses; the interactive CLI remains
-planned. No authenticated live Groq or security-provider compatibility has
-been demonstrated, and token estimates remain approximate.
+and integrated CLI are implemented and tested with mocked responses and actual
+local MCP servers. No authenticated live Groq or security-provider compatibility
+has been demonstrated, token estimates remain approximate, and final screencast
+recording remains outside the repository milestone.

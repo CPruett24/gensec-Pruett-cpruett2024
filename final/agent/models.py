@@ -85,6 +85,7 @@ class AgentResult(BaseModel):
 
     investigation_id: str | None = None
     execution_mode: Literal[
+        "deterministic",
         "model_driven",
         "model_driven_with_deterministic_completion",
         "deterministic_fallback",
